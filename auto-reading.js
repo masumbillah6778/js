@@ -1,3 +1,4 @@
+
 /* =====================================
    SETTINGS
 ===================================== */
@@ -28,7 +29,10 @@ let currentIndex = 0;
 
 let isPlaying = false;
 let isPaused = false;
+let isFinished = false;
+
 let currentUtterance = null;
+let sessionId = 0;
 
 /* =====================================
    BANGLA NUMBER
@@ -62,7 +66,6 @@ function prepareText() {
 
     span.className = "sentence";
     span.textContent = sentence;
-
     span.dataset.index = index;
 
     readText.appendChild(span);
@@ -73,25 +76,29 @@ function prepareText() {
 
   });
 
-  updateProgress(0);
+  updateProgress();
 }
 
 /* =====================================
    UPDATE PROGRESS
 ===================================== */
 
-function updateProgress(index) {
+function updateProgress() {
 
   const total = sentences.length;
 
-  const current = total === 0 ? 0 : Math.min(index + 1, total);
+  const current = isFinished
+    ? total
+    : Math.min(currentIndex + 1, total);
 
-  const percent = total === 0 ? 0 : (current / total) * 100;
+  const percent = total === 0
+    ? 0
+    : (current / total) * 100;
 
   progressFill.style.width = percent + "%";
 
   progressLabel.textContent =
-    "পড়া হচ্ছে " +
+    (isFinished ? "পড়া শেষ " : "পড়া হচ্ছে ") +
     banglaNumber(current) +
     "/" +
     banglaNumber(total);
@@ -122,16 +129,18 @@ function highlightSentence(index) {
 
   }
 
-  updateProgress(index);
+  updateProgress();
 }
 
 /* =====================================
    SPEAK SENTENCE
 ===================================== */
 
-function speakSentence() {
+function speakSentence(mySession) {
 
   if (!isPlaying || isPaused) return;
+
+  if (mySession !== sessionId) return;
 
   if (currentIndex >= sentences.length) {
     finishReading();
@@ -142,31 +151,45 @@ function speakSentence() {
 
   highlightSentence(currentIndex);
 
-  currentUtterance = new SpeechSynthesisUtterance(text);
+  const utterance = new SpeechSynthesisUtterance(text);
 
-  currentUtterance.lang = "bn-BD";
-  currentUtterance.rate = SPEECH_RATE;
-  currentUtterance.pitch = SPEECH_PITCH;
-  currentUtterance.volume = SPEECH_VOLUME;
+  currentUtterance = utterance;
 
-  currentUtterance.onend = function() {
+  utterance.lang = "bn-BD";
+  utterance.rate = SPEECH_RATE;
+  utterance.pitch = SPEECH_PITCH;
+  utterance.volume = SPEECH_VOLUME;
 
+  utterance.onend = function() {
+
+    if (mySession !== sessionId) return;
     if (!isPlaying || isPaused) return;
+    if (currentUtterance !== utterance) return;
+
+    currentUtterance = null;
 
     currentIndex++;
 
     if (currentIndex < sentences.length) {
-      speakSentence();
+
+      speakSentence(mySession);
+
     } else {
+
       finishReading();
+
     }
 
   };
 
-  currentUtterance.onerror = function(event) {
+  utterance.onerror = function(event) {
 
-    if (event.error === "interrupted" ||
-        event.error === "canceled") {
+    if (mySession !== sessionId) return;
+
+    if (
+      event.error === "interrupted" ||
+      event.error === "canceled"
+    ) {
       return;
     }
 
@@ -174,7 +197,7 @@ function speakSentence() {
 
   };
 
-  speechSynthesis.speak(currentUtterance);
+  speechSynthesis.speak(utterance);
 }
 
 /* =====================================
@@ -185,9 +208,10 @@ function startReading() {
 
   if (!sentences.length) return;
 
-  speechSynthesis.cancel();
-
-  currentIndex = 0;
+  if (isFinished) {
+    currentIndex = 0;
+    isFinished = false;
+  }
 
   isPlaying = true;
   isPaused = false;
@@ -200,7 +224,11 @@ function startReading() {
     console.log("Music playback:", error);
   });
 
-  speakSentence();
+  const mySession = ++sessionId;
+
+  speechSynthesis.cancel();
+
+  speakSentence(mySession);
 }
 
 /* =====================================
@@ -211,13 +239,22 @@ function pauseReading() {
 
   if (!isPlaying || isPaused) return;
 
-  speechSynthesis.pause();
+  isPaused = true;
+  isPlaying = false;
+
+  // পুরোনো Speech callback বাতিল
+  sessionId++;
+
+  // Speech বন্ধ, বর্তমান বাক্যের index সংরক্ষিত
+  speechSynthesis.cancel();
+
+  currentUtterance = null;
 
   music.pause();
 
-  isPaused = true;
-
   playButton.textContent = "▶";
+
+  updateProgress();
 }
 
 /* =====================================
@@ -226,17 +263,23 @@ function pauseReading() {
 
 function resumeReading() {
 
-  if (!isPlaying || !isPaused) return;
+  if (!isPaused) return;
 
-  speechSynthesis.resume();
+  isPaused = false;
+  isPlaying = true;
+
+  playButton.textContent = "Ⅱ";
+
+  music.volume = MUSIC_VOLUME;
 
   music.play().catch(error => {
     console.log("Music playback:", error);
   });
 
-  isPaused = false;
+  // আগের বাক্য থেকে পুনরায় শুরু
+  const mySession = ++sessionId;
 
-  playButton.textContent = "Ⅱ";
+  speakSentence(mySession);
 }
 
 /* =====================================
@@ -245,8 +288,13 @@ function resumeReading() {
 
 function finishReading() {
 
+  sessionId++;
+
   isPlaying = false;
   isPaused = false;
+  isFinished = true;
+
+  currentUtterance = null;
 
   speechSynthesis.cancel();
 
@@ -258,14 +306,7 @@ function finishReading() {
     span.classList.remove("active");
   });
 
-  progressFill.style.width = "100%";
-
-  progressLabel.textContent =
-    "পড়া শেষ " +
-    banglaNumber(sentences.length) +
-    "/" +
-    banglaNumber(sentences.length);
-
+  updateProgress();
 }
 
 /* =====================================
@@ -274,9 +315,9 @@ function finishReading() {
 
 playButton.addEventListener("click", function() {
 
-  if (!isPlaying) {
+  if (isPlaying) {
 
-    startReading();
+    pauseReading();
 
   } else if (isPaused) {
 
@@ -284,7 +325,7 @@ playButton.addEventListener("click", function() {
 
   } else {
 
-    pauseReading();
+    startReading();
 
   }
 
