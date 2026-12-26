@@ -1,4 +1,3 @@
-
 /* =====================================
    SETTINGS
 ===================================== */
@@ -139,7 +138,6 @@ function highlightSentence(index) {
 function speakSentence(mySession) {
 
   if (!isPlaying || isPaused) return;
-
   if (mySession !== sessionId) return;
 
   if (currentIndex >= sentences.length) {
@@ -171,13 +169,9 @@ function speakSentence(mySession) {
     currentIndex++;
 
     if (currentIndex < sentences.length) {
-
       speakSentence(mySession);
-
     } else {
-
       finishReading();
-
     }
 
   };
@@ -228,7 +222,12 @@ function startReading() {
 
   speechSynthesis.cancel();
 
-  speakSentence(mySession);
+  setTimeout(() => {
+    if (!isPlaying || isPaused) return;
+    if (mySession !== sessionId) return;
+
+    speakSentence(mySession);
+  }, 200);
 }
 
 /* =====================================
@@ -242,10 +241,8 @@ function pauseReading() {
   isPaused = true;
   isPlaying = false;
 
-  // পুরোনো Speech callback বাতিল
   sessionId++;
 
-  // Speech বন্ধ, বর্তমান বাক্যের index সংরক্ষিত
   speechSynthesis.cancel();
 
   currentUtterance = null;
@@ -276,10 +273,18 @@ function resumeReading() {
     console.log("Music playback:", error);
   });
 
-  // আগের বাক্য থেকে পুনরায় শুরু
   const mySession = ++sessionId;
 
-  speakSentence(mySession);
+  speechSynthesis.cancel();
+
+  setTimeout(() => {
+
+    if (!isPlaying || isPaused) return;
+    if (mySession !== sessionId) return;
+
+    speakSentence(mySession);
+
+  }, 200);
 }
 
 /* =====================================
@@ -316,17 +321,11 @@ function finishReading() {
 playButton.addEventListener("click", function() {
 
   if (isPlaying) {
-
     pauseReading();
-
   } else if (isPaused) {
-
     resumeReading();
-
   } else {
-
     startReading();
-
   }
 
 });
