@@ -1,301 +1,246 @@
-
 /* =====================================
-   CUSTOM SETTINGS
+   SETTINGS
 ===================================== */
 
-// Background MP3 URL
-const MUSIC_URL = "https://example.com/music.mp3";
-
-// Music volume (0.0 - 1.0)
 const MUSIC_VOLUME = 0.15;
 
-// Speech settings
 const SPEECH_RATE = 0.9;
 const SPEECH_PITCH = 1;
 const SPEECH_VOLUME = 1;
-
 
 /* =====================================
    ELEMENTS
 ===================================== */
 
-const playBtn = document.getElementById("playBtn");
-const bgMusic = document.getElementById("bgMusic");
 const readText = document.getElementById("readText");
+const playButton = document.getElementById("playButton");
+const music = document.getElementById("bgMusic");
 
-const progressLabel =
-  document.getElementById("progressLabel");
+const progressFill = document.getElementById("progressFill");
+const progressLabel = document.getElementById("progressLabel");
 
-const progressFill =
-  document.getElementById("progressFill");
+/* =====================================
+   VARIABLES
+===================================== */
 
-bgMusic.src = MUSIC_URL;
-bgMusic.volume = Math.max(0, Math.min(1, MUSIC_VOLUME));
+let sentences = [];
+let currentIndex = 0;
 
+let isPlaying = false;
+let isPaused = false;
+let currentUtterance = null;
 
 /* =====================================
    BANGLA NUMBER
 ===================================== */
 
 function banglaNumber(number) {
-  return number.toLocaleString("bn-BD");
+  return String(number).replace(/[0-9]/g, digit =>
+    "০১২৩৪৫৬৭৮৯"[digit]
+  );
 }
-
 
 /* =====================================
    PREPARE TEXT
 ===================================== */
 
-let sentences = [];
-
 function prepareText() {
 
-  const paragraphs = [...readText.querySelectorAll("p")];
+  const originalText = readText.textContent.trim();
 
-  sentences = [];
+  const parts = originalText.match(
+    /[^।?!;]+[।?!;]+|[^।?!;]+$/g
+  ) || [];
 
-  paragraphs.forEach(paragraph => {
+  sentences = parts.map(item => item.trim()).filter(Boolean);
 
-    const originalText = paragraph.textContent;
+  readText.innerHTML = "";
 
-    paragraph.innerHTML = "";
+  sentences.forEach((sentence, index) => {
 
-    const parts = originalText.match(
-      /[^।?!;]+[।?!;]+|[^।?!;]+$/g
-    ) || [];
+    const span = document.createElement("span");
 
-    parts.forEach(part => {
+    span.className = "sentence";
+    span.textContent = sentence;
 
-      const leading = part.match(/^\s*/)?.[0] || "";
-      const trailing = part.match(/\s*$/)?.[0] || "";
+    span.dataset.index = index;
 
-      const core = part.slice(
-        leading.length,
-        part.length - trailing.length
-      ).trim();
+    readText.appendChild(span);
 
-      if (leading) {
-        paragraph.appendChild(
-          document.createTextNode(leading)
-        );
-      }
-
-      if (core) {
-
-        const span = document.createElement("span");
-
-        span.className = "sentence";
-        span.textContent = core;
-
-        paragraph.appendChild(span);
-
-        sentences.push({
-          element: span,
-          text: core
-        });
-
-      }
-
-      if (trailing) {
-        paragraph.appendChild(
-          document.createTextNode(trailing)
-        );
-      }
-
-    });
+    if (index < sentences.length - 1) {
+      readText.appendChild(document.createTextNode(" "));
+    }
 
   });
 
   updateProgress(0);
 }
 
-
 /* =====================================
-   READER VARIABLES
-===================================== */
-
-let currentIndex = 0;
-let isPlaying = false;
-let isPaused = false;
-let sessionId = 0;
-
-
-/* =====================================
-   PROGRESS
+   UPDATE PROGRESS
 ===================================== */
 
 function updateProgress(index) {
 
   const total = sentences.length;
 
-  const current = total === 0
-    ? 0
-    : Math.min(index, total);
+  const current = total === 0 ? 0 : Math.min(index + 1, total);
 
-  const percentage = total === 0
-    ? 0
-    : (current / total) * 100;
+  const percent = total === 0 ? 0 : (current / total) * 100;
+
+  progressFill.style.width = percent + "%";
 
   progressLabel.textContent =
     "পড়া হচ্ছে " +
     banglaNumber(current) +
     "/" +
     banglaNumber(total);
-
-  progressFill.style.width = percentage + "%";
 }
 
-
 /* =====================================
-   HIGHLIGHT
+   HIGHLIGHT SENTENCE
 ===================================== */
 
 function highlightSentence(index) {
 
-  sentences.forEach(item => {
-    item.element.classList.remove("active");
+  document.querySelectorAll(".sentence").forEach(span => {
+    span.classList.remove("active");
   });
 
-  const current = sentences[index];
+  const activeSentence = document.querySelector(
+    '.sentence[data-index="' + index + '"]'
+  );
 
-  if (!current) return;
+  if (activeSentence) {
 
-  current.element.classList.add("active");
+    activeSentence.classList.add("active");
 
-  current.element.scrollIntoView({
-    behavior: "smooth",
-    block: "center"
-  });
+    activeSentence.scrollIntoView({
+      behavior: "smooth",
+      block: "center"
+    });
 
-  updateProgress(index + 1);
+  }
+
+  updateProgress(index);
 }
-
 
 /* =====================================
    SPEAK SENTENCE
 ===================================== */
 
-function speakSentence(index, session) {
+function speakSentence() {
 
-  if (!isPlaying || session !== sessionId) return;
+  if (!isPlaying || isPaused) return;
 
-  if (index >= sentences.length) {
+  if (currentIndex >= sentences.length) {
     finishReading();
     return;
   }
 
-  currentIndex = index;
+  const text = sentences[currentIndex];
 
-  const current = sentences[index];
+  highlightSentence(currentIndex);
 
-  highlightSentence(index);
+  currentUtterance = new SpeechSynthesisUtterance(text);
 
-  const utterance = new SpeechSynthesisUtterance(
-    current.text
-  );
+  currentUtterance.lang = "bn-BD";
+  currentUtterance.rate = SPEECH_RATE;
+  currentUtterance.pitch = SPEECH_PITCH;
+  currentUtterance.volume = SPEECH_VOLUME;
 
-  utterance.lang = "bn-BD";
-  utterance.rate = SPEECH_RATE;
-  utterance.pitch = SPEECH_PITCH;
-  utterance.volume = SPEECH_VOLUME;
+  currentUtterance.onend = function() {
 
-  utterance.onend = function() {
+    if (!isPlaying || isPaused) return;
 
-    if (!isPlaying || session !== sessionId) return;
+    currentIndex++;
 
-    speakSentence(index + 1, session);
+    if (currentIndex < sentences.length) {
+      speakSentence();
+    } else {
+      finishReading();
+    }
+
   };
 
-  utterance.onerror = function(event) {
+  currentUtterance.onerror = function(event) {
 
-    if (session !== sessionId) return;
+    if (event.error === "interrupted" ||
+        event.error === "canceled") {
+      return;
+    }
 
-    if (
-      event.error === "canceled" ||
-      event.error === "interrupted"
-    ) return;
+    console.log("Speech error:", event.error);
 
-    finishReading();
   };
 
-  speechSynthesis.speak(utterance);
+  speechSynthesis.speak(currentUtterance);
 }
 
-
 /* =====================================
-   START
+   START READING
 ===================================== */
 
-async function startReading() {
+function startReading() {
 
-  if (!("speechSynthesis" in window)) return;
+  if (!sentences.length) return;
 
-  if (sentences.length === 0) return;
+  speechSynthesis.cancel();
+
+  currentIndex = 0;
 
   isPlaying = true;
   isPaused = false;
 
-  const session = ++sessionId;
+  playButton.textContent = "Ⅱ";
 
-  playBtn.textContent = "Ⅱ";
+  music.volume = MUSIC_VOLUME;
 
-  try {
-    await bgMusic.play();
-  } catch (error) {
-    console.log("Music error:", error);
-  }
+  music.play().catch(error => {
+    console.log("Music playback:", error);
+  });
 
-  if (!isPlaying || session !== sessionId) return;
-
-  speechSynthesis.cancel();
-
-  speakSentence(currentIndex, session);
+  speakSentence();
 }
 
-
 /* =====================================
-   PAUSE
+   PAUSE READING
 ===================================== */
 
 function pauseReading() {
 
-  isPlaying = false;
+  if (!isPlaying || isPaused) return;
+
+  speechSynthesis.pause();
+
+  music.pause();
+
   isPaused = true;
 
-  sessionId++;
-
-  speechSynthesis.cancel();
-  bgMusic.pause();
-
-  playBtn.textContent = "▶";
+  playButton.textContent = "▶";
 }
 
-
 /* =====================================
-   RESUME
+   RESUME READING
 ===================================== */
 
-async function resumeReading() {
+function resumeReading() {
 
-  isPlaying = true;
+  if (!isPlaying || !isPaused) return;
+
+  speechSynthesis.resume();
+
+  music.play().catch(error => {
+    console.log("Music playback:", error);
+  });
+
   isPaused = false;
 
-  const session = ++sessionId;
-
-  playBtn.textContent = "Ⅱ";
-
-  try {
-    await bgMusic.play();
-  } catch (error) {}
-
-  if (!isPlaying || session !== sessionId) return;
-
-  speakSentence(currentIndex, session);
+  playButton.textContent = "Ⅱ";
 }
 
-
 /* =====================================
-   FINISH
+   FINISH READING
 ===================================== */
 
 function finishReading() {
@@ -303,57 +248,52 @@ function finishReading() {
   isPlaying = false;
   isPaused = false;
 
-  sessionId++;
-
   speechSynthesis.cancel();
 
-  bgMusic.pause();
-  bgMusic.currentTime = 0;
+  music.pause();
 
-  sentences.forEach(item => {
-    item.element.classList.remove("active");
+  playButton.textContent = "▶";
+
+  document.querySelectorAll(".sentence").forEach(span => {
+    span.classList.remove("active");
   });
 
-  currentIndex = 0;
+  progressFill.style.width = "100%";
 
-  playBtn.textContent = "▶";
+  progressLabel.textContent =
+    "পড়া শেষ " +
+    banglaNumber(sentences.length) +
+    "/" +
+    banglaNumber(sentences.length);
 
-  updateProgress(sentences.length);
 }
 
-
 /* =====================================
-   BUTTON CONTROL
+   PLAY / PAUSE BUTTON
 ===================================== */
 
-playBtn.addEventListener("click", function() {
+playButton.addEventListener("click", function() {
 
-  if (isPlaying) {
-    pauseReading();
-  } else if (isPaused) {
-    resumeReading();
-  } else {
+  if (!isPlaying) {
+
     startReading();
+
+  } else if (isPaused) {
+
+    resumeReading();
+
+  } else {
+
+    pauseReading();
+
   }
 
 });
-
 
 /* =====================================
    INITIALIZE
 ===================================== */
 
+music.volume = MUSIC_VOLUME;
+
 prepareText();
-
-
-/* =====================================
-   PAGE VISIBILITY
-===================================== */
-
-document.addEventListener("visibilitychange", function() {
-
-  if (document.hidden && isPlaying) {
-    pauseReading();
-  }
-
-});
